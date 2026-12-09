@@ -26,7 +26,7 @@ public class TrainCalc{
     private static final Map<UUID,Double> cached_speeds=GlobalData.cached_speeds;
     private static final Set<UUID> cached_events=GlobalData.cached_events;
     private static final Reverber reverber=GlobalData.reverber;
-    private static TrainData[] eval_trains=trains.toArray(TrainData[]::new);
+    private static volatile TrainData[] eval_trains=new TrainData[0];
     public static void addTrain(Train train){
         trains.add(new TrainData(train));
     }
@@ -46,6 +46,7 @@ public class TrainCalc{
         trains.clear();
         cached_speeds.clear();
         cached_events.clear();
+        eval_trains=new TrainData[0];
     }
     public static Tuple<Double,Double> calcSpeed(CarriageContraptionEntity entity){
         ISyncAccessor sync=(ISyncAccessor)(entity.getCarriageData());
@@ -69,18 +70,18 @@ public class TrainCalc{
         boolean is_valid=carriage_cnt!=0;
         if(GlobalData.server_available){
             UUID id=data.train.id;
-            if(cached_speeds.containsKey(id)){
-                speed=cached_speeds.get(id);
+            Double cached=cached_speeds.get(id);
+            if(cached!=null){
+                speed=cached;
                 if(!data.server_reloaded){
                     SpeedCalc.reloadSpeed(data,speed);
                     data.server_reloaded=true;
                 }
             }
             else speed=0.0;
-            if(cached_events.contains(id)){
+            if(cached_events.remove(id)){
                 speed=0.0;
                 SpeedCalc.reloadSpeed(data,speed);
-                cached_events.remove(id);
             }
         }
         else{
@@ -137,8 +138,9 @@ public class TrainCalc{
         if(player==null) return;
         Level level=player.level();
         if(current==0) eval_trains=trains.toArray(TrainData[]::new);
-        for(int i=current;i<eval_trains.length;i+=period){
-            TrainData data=eval_trains[i];
+        TrainData[] snapshot=eval_trains;
+        for(int i=current;i<snapshot.length;i+=period){
+            TrainData data=snapshot[i];
             Set<EnvData> envs=new HashSet<>();
             for(Carriage carriage:data.train.carriages){
                 Tuple<Vec3,CarriageContraptionEntity> pos_info=PosHandler.getCarriageInf(carriage,level);

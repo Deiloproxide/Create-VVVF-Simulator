@@ -5,9 +5,12 @@ import com.simibubi.create.content.trains.entity.CarriageContraptionEntity;
 import com.simibubi.create.content.trains.entity.Train;
 import com.simibubi.create.foundation.utility.ServerSpeedProvider;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import mixin.ISyncAccessor;
 import net.minecraft.sounds.SoundEvents;
@@ -28,9 +31,9 @@ public class TrainStatus implements IReloadable{
     public static final Object event_lock=new Object();
     public static final Object train_lock=new Object();
     public static final Map<UUID,Double> cached_speeds=new HashMap<>();
-    public static final List<UUID> cached_events=new ArrayList<>();
+    public static final Set<UUID> cached_events=new HashSet<>();
     private static final List<TrainData> all_trains=new ArrayList<>();
-    private static List<TrainData> eval_trains=new ArrayList<>();
+    private static volatile List<TrainData> eval_trains=Collections.emptyList();
     public static void addTrain(Train train){
         synchronized(train_lock){
             all_trains.add(new TrainData(train));
@@ -42,6 +45,9 @@ public class TrainStatus implements IReloadable{
         }
         synchronized(speed_lock){
             cached_speeds.remove(id);
+        }
+        synchronized(event_lock){
+            cached_events.remove(id);
         }
     }
     public static void getServerSpeed(UUID id,double speed){
@@ -61,6 +67,7 @@ public class TrainStatus implements IReloadable{
         synchronized(train_lock){
             all_trains.clear();
         }
+        eval_trains=Collections.emptyList();
         synchronized(speed_lock){
             cached_speeds.clear();
         }
@@ -118,18 +125,20 @@ public class TrainStatus implements IReloadable{
             boolean is_valid=carriage_count!=0;
             if(train_data.use_server){
                 UUID id=train_data.train.id;
+                Double cached;
                 synchronized(speed_lock){
-                    speed=cached_speeds.get(id);
+                    cached=cached_speeds.get(id);
                 }
+                if(cached==null) continue;
+                speed=cached;
                 if(!train_data.server_reloaded){
                     train_data.f_smoother.reloadF(speed);
                     train_data.server_reloaded=true;
                 }
                 synchronized(event_lock){
-                    if(cached_events.contains(id)){
+                    if(cached_events.remove(id)){
                         speed=0.0;
                         train_data.f_smoother.reloadF(0.0);
-                        cached_events.remove(id);
                     }
                 }
 
@@ -161,8 +170,9 @@ public class TrainStatus implements IReloadable{
     public static void evalTrains(Level level,Player player,int period_state,int eval_period){
         if(level==null) return;
         if(period_state==0) eval_trains=getTrainData();
-        for(int i=period_state;i<eval_trains.size();i+=eval_period){
-            TrainData train_data=eval_trains.get(i);
+        List<TrainData> trains=eval_trains;
+        for(int i=period_state;i<trains.size();i+=eval_period){
+            TrainData train_data=trains.get(i);
             List<Carriage> carriages=train_data.train.carriages;
             List<EnvData> envs=new ArrayList<>();
             for(Carriage carriage:carriages){
